@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>放射性定年實驗室 — 半衰期與碳-14 定年</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--tx:#e6edf3;--mut:#9da7b3;--acc:#f0a35e;--acc2:#58a6ff;--grn:#3fb950;--red:#f85149}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;line-height:1.55}
+header{padding:20px 16px 4px;max-width:980px;margin:auto}
+h1{font-size:1.5rem;margin:0 0 4px}
+.sub{color:var(--mut);margin:0 0 8px;font-size:.95rem}
+main{max-width:980px;margin:auto;padding:8px 16px 24px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h2{font-size:1.08rem;margin:0 0 8px}
+.card h3{font-size:.98rem;margin:14px 0 6px}
+p{margin:6px 0}
+.mut{color:var(--mut);font-size:.9rem}
+canvas{width:100%;height:auto;display:block;background:#0a0e14;border:1px solid var(--line);border-radius:8px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+button{background:#21262d;color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:7px 13px;cursor:pointer;font-size:.92rem}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);color:#1a1206;border-color:var(--acc);font-weight:700}
+label{font-size:.9rem;color:var(--mut)}
+input[type=range]{flex:1;min-width:120px;accent-color:var(--acc)}
+input[type=number]{width:96px;background:#0a0e14;color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:5px 7px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:8px;margin:10px 0}
+.stat{background:#0a0e14;border:1px solid var(--line);border-radius:8px;padding:8px}
+.stat .k{font-size:.78rem;color:var(--mut)}
+.stat .v{font-size:1.12rem;font-weight:700;font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;font-size:.9rem;font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:right}
+th:first-child,td:first-child{text-align:left}
+.formula{background:#0a0e14;border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-family:ui-monospace,Menlo,monospace;font-size:.92rem;overflow-x:auto;white-space:nowrap}
+.warn{border-left:3px solid var(--acc);padding:6px 10px;background:#1c1710;border-radius:0 8px 8px 0}
+footer{max-width:980px;margin:auto;padding:0 16px 28px;color:var(--mut);font-size:.85rem}
+@media(max-width:560px){h1{font-size:1.25rem}.stat .v{font-size:1rem}}
+</style>
+</head>
+<body>
+<header>
+<h1>☢️ 放射性定年實驗室</h1>
+<p class="sub">半衰期、隨機衰變與碳-14 定年 — 逐顆原子模擬衰變，用蓋格計數器量測，再親手擬合半衰期、計算樣本年齡與誤差。</p>
+</header>
+<main>
+
+<section class="card">
+<h2>1. 同位素與衰變模型</h2>
+<div class="formula">N(t) = N₀ · e^(−λt)　，　λ = ln2 / T½　，　平均壽命 τ = 1/λ = T½ / ln2</div>
+<p class="mut">每顆原子在短時間 dt 內衰變的機率是 λ·dt，與它已經活了多久無關（無記憶性）。大量原子平均下來才得到平滑的指數曲線；原子少時，隨機起伏（卜瓦松統計）就會很明顯。</p>
+<div class="row" id="isoBtns"></div>
+<p id="isoInfo" class="mut"></p>
+</section>
+
+<section class="card">
+<h2>2. 逐顆原子衰變模擬 + 蓋格計數器</h2>
+<canvas id="atomCanvas" width="920" height="340"></canvas>
+<div class="row">
+<button id="playBtn" class="on">⏸ 暫停</button>
+<button id="resetBtn">↺ 重置樣本</button>
+<button id="soundBtn">🔇 蓋格聲：關</button>
+<label>初始原子數 N₀</label>
+<input type="range" id="n0Range" min="100" max="3000" step="100" value="1000">
+<span id="n0Val">1000</span>
+</div>
+<div class="row">
+<label>模擬速度（半衰期/秒）</label>
+<input type="range" id="speedRange" min="-2" max="0.3" step="0.05" value="-0.7">
+<span id="speedVal"></span>
+</div>
+<div class="stats">
+<div class="stat"><div class="k">模擬時間 t</div><div class="v" id="stT">0</div></div>
+<div class="stat"><div class="k">剩餘原子 N</div><div class="v" id="stN">–</div></div>
+<div class="stat"><div class="k">理論值 N₀e^(−λt)</div><div class="v" id="stTheory">–</div></div>
+<div class="stat"><div class="k">已衰變（總計數）</div><div class="v" id="stCounts">0</div></div>
+<div class="stat"><div class="k">最近 1 秒計數率</div><div class="v" id="stRate">–</div></div>
+<div class="stat"><div class="k">剩餘比例</div><div class="v" id="stFrac">–</div></div>
+</div>
+<p class="mut">亮點 = 尚未衰變的原子，暗點 = 已衰變。蓋格計數器只記錄「衰變事件」：單位時間計數的期望值 μ 隨活性 A = λN 下降，而實際計數服從卜瓦松分布，標準差 σ = √μ。所以計數越多，相對誤差 1/√μ 越小——這正是定年量測要長時間計數（或用加速器質譜 AMS 直接數原子）的原因。</p>
+<h3>衰變曲線（實測點 vs 理論曲線）</h3>
+<canvas id="chartCanvas" width="920" height="300"></canvas>
+<div class="row">
+<button id="linBtn" class="on">線性座標</button>
+<button id="logBtn">對數座標（ln N）</button>
+<button id="fitBtn">📐 用目前數據擬合半衰期</button>
+</div>
+<p id="fitOut" class="mut">擬合方法：對 ln N 對 t 做最小平方直線迴歸，斜率 = −λ，再由 T½ = ln2/λ 得到半衰期。對數座標下指數衰變是一條直線——這也是實驗物理學家檢查「是不是單一同位素」的方法。</p>
+</section>
+
+<section class="card">
+<h2>3. 碳-14 定年計算器</h2>
+<p>生物活著時與大氣交換碳，¹⁴C/¹²C 比例與大氣相同；死亡後停止交換，¹⁴C 以半衰期 5,730 年衰變。量測樣本剩下的比例 f（相對現代碳），即可反推死亡至今的時間：</p>
+<div class="formula">年齡 t = −τ · ln f　，　τ = 5730 / ln2 ≈ 8,267 年（平均壽命）</div>
+<div class="row">
+<label>剩餘比例 f（% 現代碳 pMC）</label>
+<input type="range" id="fRange" min="0.1" max="100" step="0.1" value="50">
+<input type="number" id="fNum" min="0.01" max="150" step="0.1" value="50">
+</div>
+<div class="row">
+<label>量測不確定度 σ<sub>f</sub>（百分點）</label>
+<input type="range" id="sfRange" min="0.05" max="5" step="0.05" value="0.5">
+<span id="sfVal">0.50</span>
+</div>
+<div class="stats">
+<div class="stat"><div class="k">推算年齡</div><div class="v" id="ageOut">–</div></div>
+<div class="stat"><div class="k">誤差傳播 σ<sub>t</sub> = τ·σ<sub>f</sub>/f</div><div class="v" id="ageErrOut">–</div></div>
+<div class="stat"><div class="k">非對稱區間 [f+σ, f−σ]</div><div class="v" id="ageRangeOut" style="font-size:.95rem">–</div></div>
+</div>
+<p class="mut">注意誤差傳播的關鍵：σ<sub>t</sub> 只取決於<strong>相對</strong>誤差 σ<sub>f</sub>/f。樣本越老、f 越小，同樣的絕對量測誤差會放大成年齡的大誤差——這是碳-14 定年約 5 萬年上限的根本原因。</p>
+<h3>現代碳污染的影響</h3>
+<div class="row">
+<label>污染比例（混入現代碳 %）</label>
+<input type="range" id="contRange" min="0" max="5" step="0.1" value="0">
+<span id="contVal">0.0%</span>
+</div>
+<p id="contOut" class="mut"></p>
+<p class="mut">模型：f<sub>量測</sub> = (1−c)·f<sub>真</sub> + c·1。對年輕樣本影響小；但對 4 萬年的老樣本（f≈0.8%），只要混入 1% 現代碳，年齡就會被低估數千年。所以老樣本的前處理去污染至關重要。</p>
+</section>
+
+<section class="card">
+<h2>4. 校正曲線（示意圖）與定年範圍</h2>
+<p>大氣 ¹⁴C 比例並非恆定（太陽活動、地磁、化石燃料效應都會改變），所以「放射性碳年齡」必須用樹輪等已知年代樣本建立的校正曲線（IntCal）換算成日曆年齡。曲線上的平台與波動還會讓同一個放射性碳年齡對應到多個可能的日曆年區間。</p>
+<canvas id="calCanvas" width="920" height="300"></canvas>
+<p class="warn"><strong>示意圖，非真實數據：</strong>上圖波形為教學示意（正弦波動疊加），不是 IntCal 校正曲線的實際數據，不可用於真實定年。真實研究請使用 IntCal20 與 OxCal 等工具。</p>
+<h3>年齡 vs 剩餘比例（¹⁴C，T½ = 5,730 年）</h3>
+<table><thead><tr><th>年齡（年）</th><th>剩餘比例 f</th><th>pMC</th><th>備註</th></tr></thead><tbody id="limitTable"></tbody></table>
+<p class="mut">實務上限約 45,000–55,000 年：f 降到約 0.2% 以下後，訊號與背景、污染同量級。更老的樣本需改用半衰期更長的同位素（如鉀-氬定年 K-40、鈾-鉛定年 U-238）。另外，學界慣用的「放射性碳年齡」採 Libby 半衰期 5,568 年（τ = 8,033 年）定義以便與歷史文獻一致，再經校正曲線換算；本頁計算器使用物理半衰期 5,730 年，兩者差約 3%。</p>
+</section>
+
+<section class="card">
+<h2>5. 卜瓦松統計速算</h2>
+<div class="row">
+<label>期望計數 μ</label>
+<input type="range" id="muRange" min="0" max="6" step="0.05" value="2">
+<span id="muVal"></span>
+</div>
+<div class="stats">
+<div class="stat"><div class="k">標準差 σ = √μ</div><div class="v" id="muSigma">–</div></div>
+<div class="stat"><div class="k">相對誤差 1/√μ</div><div class="v" id="muRel">–</div></div>
+<div class="stat"><div class="k">達到 1% 精度需計數</div><div class="v">10,000</div></div>
+</div>
+<p class="mut">想把相對誤差減半，計數要變成 4 倍——計數統計的平方根定律是所有放射性量測（與天文光子計數）的共同宿命。</p>
+</section>
+</main>
+<footer>
+<p>免責聲明：本頁為教育用途的互動模擬。原子數、時間尺度與蓋格計數率均經縮放以便觀察；校正曲線為示意圖而非 IntCal 數據；同位素半衰期為文獻約值。模擬結果不可用於真實樣本定年或輻射安全判斷。</p>
+</footer>
+<script>
+"use strict";
+const LN2=Math.LN2;
+const ISOTOPES=[
+ {id:"demo",name:"示範同位素",symbol:"X-1",halfLife:10,unit:"秒",note:"虛構的短半衰期同位素（T½ = 10 秒），方便在課堂時間內看完整個衰變過程。真實世界中如 Ba-137m（T½≈2.55 分）常被用於教學實驗。"},
+ {id:"h3",name:"氚",symbol:"³H",halfLife:12.32,unit:"年",note:"氚 T½ = 12.32 年，β 衰變。用於地下水、葡萄酒年份等數十年尺度的定年。"},
+ {id:"c14",name:"碳-14",symbol:"¹⁴C",halfLife:5730,unit:"年",note:"碳-14 T½ = 5,730 年（物理值；慣用放射性碳年齡採 Libby 值 5,568 年）。考古與地質定年的主力，範圍約 300–50,000 年。"},
+ {id:"k40",name:"鉀-40",symbol:"⁴⁰K",halfLife:1.248e9,unit:"年",note:"鉀-40 T½ ≈ 12.48 億年，鉀-氬／氬-氬定年用於火山岩，範圍可達數十億年。"},
+ {id:"u238",name:"鈾-238",symbol:"²³⁸U",halfLife:4.468e9,unit:"年",note:"鈾-238 T½ ≈ 44.68 億年，鈾-鉛定年用於最古老的岩石與隕石，測得地球年齡約 45.4 億年。"}
+];
+const C14_HALF_LIFE=5730, C14_TAU=C14_HALF_LIFE/LN2, LIBBY_TAU=5568/LN2;
+
+function lambdaOf(halfLife){return halfLife>0?LN2/halfLife:0}
+function remainingFraction(t,halfLife){if(halfLife<=0)return 0;if(t<=0)return 1;return Math.exp(-lambdaOf(halfLife)*t)}
+function activity(N,halfLife){return lambdaOf(halfLife)*Math.max(0,N)}
+function ageFromFraction(f,tau){tau=tau||C14_TAU;if(!(f>0))return Infinity;if(f>=1)return 0;return -tau*Math.log(f)}
+function fractionFromAge(age,tau){tau=tau||C14_TAU;if(age<=0)return 1;return Math.exp(-age/tau)}
+function ageUncertainty(f,sigmaF,tau){tau=tau||C14_TAU;if(!(f>0)||!(sigmaF>=0))return Infinity;return tau*sigmaF/f}
+function ageInterval(f,sigmaF,tau){
+  const lo=ageFromFraction(Math.min(1,f+sigmaF),tau);
+  const hi=(f-sigmaF)>0?ageFromFraction(f-sigmaF,tau):Infinity;
+  return {lo:lo,hi:hi,age:ageFromFraction(f,tau)};
+}
+function contaminatedFraction(fTrue,c){c=Math.min(1,Math.max(0,c));return (1-c)*fTrue+c}
+function apparentAgeWithContamination(trueAge,c,tau){return ageFromFraction(contaminatedFraction(fractionFromAge(trueAge,tau),c),tau)}
+function poissonSigma(mu){return mu>0?Math.sqrt(mu):0}
+function poissonRelErr(mu){return mu>0?1/Math.sqrt(mu):Infinity}
+function countsForRelErr(rel){return rel>0?1/(rel*rel):Infinity}
+// schematic calibration: calendar age -> radiocarbon age (wiggly, NOT IntCal)
+function schematicRcAge(calAge){return calAge+180*Math.sin(calAge/900)+90*Math.sin(calAge/260+1.3)}
+function schematicCalIntercepts(rcAge,maxAge){
+  maxAge=maxAge||20000;const out=[];let prev=schematicRcAge(0)-rcAge;
+  for(let x=10;x<=maxAge;x+=10){const cur=schematicRcAge(x)-rcAge;
+    if((prev<0&&cur>=0)||(prev>0&&cur<=0)){let a=x-10,b=x;
+      for(let i=0;i<40;i++){const m=(a+b)/2;((schematicRcAge(m)-rcAge<0)===(prev<0))?a=m:b=m}
+      out.push((a+b)/2)}
+    prev=cur}
+  return out;
+}
+// least-squares fit of ln N vs t
+function fitHalfLife(samples){
+  const pts=samples.filter(s=>s.n>0&&isFinite(s.t)&&isFinite(s.n));
+  if(pts.length<2)return null;
+  let sx=0,sy=0;pts.forEach(p=>{sx+=p.t;sy+=Math.log(p.n)});
+  const mx=sx/pts.length,my=sy/pts.length;let sxx=0,sxy=0,syy=0;
+  pts.forEach(p=>{const dx=p.t-mx,dy=Math.log(p.n)-my;sxx+=dx*dx;sxy+=dx*dy;syy+=dy*dy});
+  if(sxx===0)return null;
+  const slope=sxy/sxx,intercept=my-slope*mx;
+  const lambda=-slope;
+  return {lambda:lambda,halfLife:lambda>0?LN2/lambda:Infinity,intercept:intercept,
+    r2:syy>0?(sxy*sxy)/(sxx*syy):1,n0Fit:Math.exp(intercept),points:pts.length};
+}
+// seeded RNG for reproducible tests
+let rngState=123456789;
+function setSeed(s){rngState=(s>>>0)||1}
+function rand(){rngState|=0;rngState=rngState+0x6D2B79F5|0;let t=Math.imul(rngState^rngState>>>15,1|rngState);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
+
+const state={iso:ISOTOPES[0],n0:1000,atoms:[],t:0,playing:true,speedHalfPerSec:Math.pow(10,-0.7),
+  totalCounts:0,recentClicks:[],samples:[],logScale:false,sound:false,lastSampleT:-1};
+let audioCtx=null;
+function click(){
+  if(!state.sound)return;
+  try{
+    if(!audioCtx){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;audioCtx=new AC()}
+    if(audioCtx.state==="suspended")audioCtx.resume();
+    const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+    o.type="square";o.frequency.value=2200;g.gain.setValueAtTime(0.05,audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001,audioCtx.currentTime+0.03);
+    o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+0.035);
+  }catch(e){}
+}
+function resetSim(){
+  state.atoms=new Array(state.n0).fill(true);
+  state.t=0;state.totalCounts=0;state.recentClicks=[];state.samples=[{t:0,n:state.n0}];state.lastSampleT=0;
+  updateStats();drawAtoms();drawChart();
+}
+function remaining(){let n=0;for(let i=0;i<state.atoms.length;i++)if(state.atoms[i])n++;return n}
+// advance simulation by dtSim (in isotope time units); returns decays this step
+function stepSim(dtSim){
+  if(!(dtSim>0))return 0;
+  const lam=lambdaOf(state.iso.halfLife);
+  const p=1-Math.exp(-lam*dtSim);
+  let decays=0;
+  for(let i=0;i<state.atoms.length;i++){
+    if(state.atoms[i]&&rand()<p){state.atoms[i]=false;decays++}
+  }
+  state.t+=dtSim;state.totalCounts+=decays;
+  const now=performance.now?performance.now():Date.now();
+  for(let i=0;i<Math.min(decays,40);i++)state.recentClicks.push(now);
+  if(decays>0)click();
+  const sampleGap=state.iso.halfLife/40;
+  if(state.t-state.lastSampleT>=sampleGap){
+    state.samples.push({t:state.t,n:remaining()});state.lastSampleT=state.t;
+    if(state.samples.length>600)state.samples.shift();
+  }
+  return decays;
+}
+function fmtTime(t,unit){
+  if(t<1000)return t.toFixed(t<10?2:t<100?1:0)+" "+unit;
+  if(t<1e6)return Math.round(t).toLocaleString("en-US")+" "+unit;
+  if(t<1e8)return (t/1e4).toFixed(1)+" 萬"+unit;
+  return (t/1e8).toFixed(2)+" 億"+unit;
+}
+function fmtNum(x){return Math.round(x).toLocaleString("en-US")}
+const $=id=>document.getElementById(id);
+function updateStats(){
+  const n=remaining(),theory=state.n0*remainingFraction(state.t,state.iso.halfLife);
+  const now=performance.now?performance.now():Date.now();
+  state.recentClicks=state.recentClicks.filter(ts=>now-ts<1000);
+  $("stT").textContent=fmtTime(state.t,state.iso.unit);
+  $("stN").textContent=fmtNum(n);
+  $("stTheory").textContent=theory>=10?fmtNum(theory):theory.toFixed(1);
+  $("stCounts").textContent=fmtNum(state.totalCounts);
+  $("stRate").textContent=state.recentClicks.length+" 次/秒";
+  $("stFrac").textContent=(100*n/state.n0).toFixed(1)+"%";
+}
+function ctx2d(id){const c=$(id);if(!c||!c.getContext)return null;try{return c.getContext("2d")}catch(e){return null}}
+function drawAtoms(){
+  const c=$("atomCanvas"),g=ctx2d("atomCanvas");if(!g)return;
+  const W=c.width,H=c.height;g.clearRect(0,0,W,H);
+  const cols=Math.ceil(Math.sqrt(state.n0*W/H)),rows=Math.ceil(state.n0/cols);
+  const dx=W/cols,dy=H/rows,r=Math.max(1.6,Math.min(dx,dy)*0.34);
+  for(let i=0;i<state.n0;i++){
+    const x=(i%cols+0.5)*dx,y=(Math.floor(i/cols)+0.5)*dy;
+    g.beginPath();g.arc(x,y,r,0,6.2832);
+    g.fillStyle=state.atoms[i]?"#f0a35e":"#232a33";g.fill();
+  }
+}
+function drawChart(){
+  const c=$("chartCanvas"),g=ctx2d("chartCanvas");if(!g)return;
+  const W=c.width,H=c.height,padL=64,padR=16,padT=14,padB=36;
+  g.clearRect(0,0,W,H);
+  const tMax=Math.max(state.iso.halfLife*4,state.t*1.05);
+  const yMax=state.logScale?Math.log(state.n0):state.n0;
+  const yMin=state.logScale?0:0;
+  const X=t=>padL+(W-padL-padR)*t/tMax;
+  const Y=n=>{const v=state.logScale?Math.log(Math.max(1,n)):n;return H-padB-(H-padT-padB)*(v-yMin)/(yMax-yMin)};
+  g.strokeStyle="#30363d";g.fillStyle="#9da7b3";g.font="12px system-ui";g.lineWidth=1;
+  for(let k=0;k<=4;k++){const t=tMax*k/4,x=X(t);
+    g.beginPath();g.moveTo(x,padT);g.lineTo(x,H-padB);g.stroke();
+    g.fillText(fmtTime(t,state.iso.unit),x-18,H-14)}
+  [1,0.5,0.25,0.125].forEach(fr=>{const y=Y(state.n0*fr);
+    g.beginPath();g.moveTo(padL,y);g.lineTo(W-padR,y);g.stroke();
+    g.fillText(state.logScale?("ln "+fmtNum(state.n0*fr)):fmtNum(state.n0*fr),6,y+4)});
+  // theory curve
+  g.strokeStyle="#58a6ff";g.lineWidth=2;g.beginPath();
+  for(let i=0;i<=120;i++){const t=tMax*i/120,n=state.n0*remainingFraction(t,state.iso.halfLife);
+    const x=X(t),y=Y(Math.max(state.logScale?1:0,n));i===0?g.moveTo(x,y):g.lineTo(x,y)}
+  g.stroke();
+  // measured samples
+  g.fillStyle="#f0a35e";
+  state.samples.forEach(s=>{if(s.n<=0&&state.logScale)return;
+    g.beginPath();g.arc(X(s.t),Y(s.n),3,0,6.2832);g.fill()});
+  g.fillStyle="#58a6ff";g.fillText("理論 N₀e^(−λt)",padL+8,padT+14);
+  g.fillStyle="#f0a35e";g.fillText("模擬實測",padL+130,padT+14);
+}
+function drawCal(){
+  const c=$("calCanvas"),g=ctx2d("calCanvas");if(!g)return;
+  const W=c.width,H=c.height,padL=70,padR=16,padT=16,padB=38,maxA=12000;
+  g.clearRect(0,0,W,H);
+  const X=v=>padL+(W-padL-padR)*v/maxA, Y=v=>H-padB-(H-padT-padB)*v/maxA;
+  g.strokeStyle="#30363d";g.fillStyle="#9da7b3";g.font="12px system-ui";
+  for(let k=0;k<=4;k++){const v=maxA*k/4;
+    g.beginPath();g.moveTo(X(v),padT);g.lineTo(X(v),H-padB);g.stroke();
+    g.beginPath();g.moveTo(padL,Y(v));g.lineTo(W-padR,Y(v));g.stroke();
+    g.fillText(fmtNum(v),X(v)-16,H-16);g.fillText(fmtNum(v),14,Y(v)+4)}
+  g.strokeStyle="#3a4350";g.setLineDash([5,5]);g.beginPath();
+  g.moveTo(X(0),Y(0));g.lineTo(X(maxA),Y(maxA));g.stroke();g.setLineDash([]);
+  g.strokeStyle="#f0a35e";g.lineWidth=2;g.beginPath();
+  for(let i=0;i<=240;i++){const cal=maxA*i/240,rc=schematicRcAge(cal);
+    i===0?g.moveTo(X(cal),Y(rc)):g.lineTo(X(cal),Y(rc))}
+  g.stroke();
+  // example intercept at rc age 3000
+  const rcEx=3000,ints=schematicCalIntercepts(rcEx,maxA);
+  g.strokeStyle="#58a6ff";g.lineWidth=1;g.beginPath();
+  g.moveTo(padL,Y(rcEx));g.lineTo(W-padR,Y(rcEx));g.stroke();
+  g.fillStyle="#58a6ff";
+  ints.forEach(cal=>{g.beginPath();g.arc(X(cal),Y(rcEx),4.5,0,6.2832);g.fill();
+    g.fillText(fmtNum(cal),X(cal)-16,Y(rcEx)-10)});
+  g.fillStyle="#9da7b3";
+  g.fillText("日曆年齡（年前）→",W-170,H-16);
+  g.fillText("放射性碳年齡（示意）",padL+6,padT+6);
+  g.fillStyle="#58a6ff";g.fillText("例：¹⁴C 年齡 3,000 → 可能的日曆年齡（多重交點）",padL+6,padT+24);
+}
+function setIsotope(id){
+  const iso=ISOTOPES.find(i=>i.id===id)||ISOTOPES[0];
+  state.iso=iso;
+  document.querySelectorAll("#isoBtns button").forEach(b=>b.classList.toggle("on",b.dataset.id===iso.id));
+  $("isoInfo").textContent=iso.symbol+" "+iso.name+"：T½ = "+fmtTime(iso.halfLife,iso.unit)+"，λ = "+lambdaOf(iso.halfLife).toExponential(3)+" /"+iso.unit+"，τ = "+fmtTime(iso.halfLife/LN2,iso.unit)+"。"+iso.note;
+  resetSim();
+}
+function updateDating(){
+  const fPct=parseFloat($("fNum").value),sfPct=parseFloat($("sfRange").value);
+  $("sfVal").textContent=sfPct.toFixed(2);
+  const f=fPct/100,sf=sfPct/100;
+  if(!(f>0)){$("ageOut").textContent="—";return}
+  const iv=ageInterval(f,sf),sig=ageUncertainty(f,sf);
+  $("ageOut").textContent=fmtNum(iv.age)+" 年";
+  $("ageErrOut").textContent="± "+fmtNum(sig)+" 年";
+  $("ageRangeOut").textContent=fmtNum(iv.lo)+" – "+(isFinite(iv.hi)?fmtNum(iv.hi):"∞")+" 年";
+  const c=parseFloat($("contRange").value)/100;
+  $("contVal").textContent=(c*100).toFixed(1)+"%";
+  const app=apparentAgeWithContamination(iv.age,c);
+  $("contOut").textContent=c===0?"目前無污染：表觀年齡 = 真實年齡 "+fmtNum(iv.age)+" 年。拖動滑桿加入現代碳污染看看。"
+    :"混入 "+(c*100).toFixed(1)+"% 現代碳後，量測 f 變成 "+(contaminatedFraction(f,c)*100).toFixed(2)+" pMC，表觀年齡 "+fmtNum(app)+" 年（低估 "+fmtNum(iv.age-app)+" 年）。";
+}
+function updateMu(){
+  const mu=Math.pow(10,parseFloat($("muRange").value));
+  $("muVal").textContent="μ = "+(mu>=100?fmtNum(mu):mu.toFixed(1));
+  $("muSigma").textContent=poissonSigma(mu).toFixed(mu<100?2:0);
+  $("muRel").textContent=(100*poissonRelErr(mu)).toFixed(2)+"%";
+}
+function buildUI(){
+  const wrap=$("isoBtns");
+  ISOTOPES.forEach(iso=>{
+    const b=document.createElement("button");b.textContent=iso.symbol+" "+iso.name;b.dataset.id=iso.id;
+    b.addEventListener("click",()=>setIsotope(iso.id));wrap.appendChild(b);
+  });
+  $("playBtn").addEventListener("click",()=>{
+    state.playing=!state.playing;
+    $("playBtn").textContent=state.playing?"⏸ 暫停":"▶ 繼續";
+    $("playBtn").classList.toggle("on",state.playing);
+  });
+  $("resetBtn").addEventListener("click",resetSim);
+  $("soundBtn").addEventListener("click",()=>{
+    state.sound=!state.sound;
+    $("soundBtn").textContent=state.sound?"🔊 蓋格聲：開":"🔇 蓋格聲：關";
+    $("soundBtn").classList.toggle("on",state.sound);
+  });
+  $("n0Range").addEventListener("input",e=>{state.n0=parseInt(e.target.value,10);$("n0Val").textContent=state.n0;resetSim()});
+  const speedUpd=()=>{state.speedHalfPerSec=Math.pow(10,parseFloat($("speedRange").value));
+    $("speedVal").textContent=state.speedHalfPerSec.toFixed(2)+" T½/秒"};
+  $("speedRange").addEventListener("input",speedUpd);speedUpd();
+  $("linBtn").addEventListener("click",()=>{state.logScale=false;$("linBtn").classList.add("on");$("logBtn").classList.remove("on");drawChart()});
+  $("logBtn").addEventListener("click",()=>{state.logScale=true;$("logBtn").classList.add("on");$("linBtn").classList.remove("on");drawChart()});
+  $("fitBtn").addEventListener("click",()=>{
+    const fit=fitHalfLife(state.samples);
+    if(!fit||!isFinite(fit.halfLife)){$("fitOut").textContent="數據不足：請先讓模擬跑一段時間（至少跨過約一個半衰期）再擬合。";return}
+    const err=100*(fit.halfLife-state.iso.halfLife)/state.iso.halfLife;
+    $("fitOut").textContent="擬合結果（"+fit.points+" 個數據點，R² = "+fit.r2.toFixed(4)+"）：λ = "+fit.lambda.toExponential(3)+" /"+state.iso.unit+
+      "，T½ = "+fmtTime(fit.halfLife,state.iso.unit)+"（真值 "+fmtTime(state.iso.halfLife,state.iso.unit)+"，偏差 "+(err>=0?"+":"")+err.toFixed(1)+"%），外推 N₀ = "+fmtNum(fit.n0Fit)+"。原子數越少、時間跨度越短，偏差越大——這就是卜瓦松噪聲。";
+  });
+  $("fRange").addEventListener("input",e=>{$("fNum").value=e.target.value;updateDating()});
+  $("fNum").addEventListener("input",e=>{const v=parseFloat(e.target.value);if(v>=0.1&&v<=100)$("fRange").value=v;updateDating()});
+  $("sfRange").addEventListener("input",updateDating);
+  $("contRange").addEventListener("input",updateDating);
+  $("muRange").addEventListener("input",updateMu);
+  const rows=[[0,"現代"],["5730","一個半衰期"],[11460,"兩個半衰期"],[20000,""],[30000,""],[40000,"接近極限"],[50000,"實務上限附近"],[60000,"訊號≈背景"]];
+  $("limitTable").innerHTML=rows.map(r=>{
+    const age=typeof r[0]==="string"?parseInt(r[0],10):r[0],f=fractionFromAge(age);
+    return "<tr><td>"+fmtNum(age)+"</td><td>"+(f*100).toFixed(f<0.01?3:2)+"%</td><td>"+(f*100).toFixed(f<0.01?3:2)+"</td><td style='text-align:left'>"+r[1]+"</td></tr>";
+  }).join("");
+}
+let lastTs=null;
+function frame(ts){
+  if(lastTs===null)lastTs=ts;
+  const dtReal=Math.min(0.1,(ts-lastTs)/1000);lastTs=ts;
+  if(state.playing&&dtReal>0){
+    // substep so per-step decay prob stays moderate at high speed
+    const dtSim=state.speedHalfPerSec*state.iso.halfLife*dtReal;
+    const steps=Math.max(1,Math.ceil(dtSim/(state.iso.halfLife*0.02)));
+    for(let i=0;i<steps;i++)stepSim(dtSim/steps);
+    updateStats();drawAtoms();drawChart();
+  }
+  if(window.requestAnimationFrame)requestAnimationFrame(frame);
+}
+buildUI();setIsotope("demo");updateDating();updateMu();drawCal();
+if(window.requestAnimationFrame)requestAnimationFrame(frame);
+
+window.__app={ISOTOPES,C14_HALF_LIFE,C14_TAU,LIBBY_TAU,lambdaOf,remainingFraction,activity,
+  ageFromFraction,fractionFromAge,ageUncertainty,ageInterval,contaminatedFraction,
+  apparentAgeWithContamination,poissonSigma,poissonRelErr,countsForRelErr,
+  schematicRcAge,schematicCalIntercepts,fitHalfLife,setSeed,rand,state,setIsotope,
+  resetSim,stepSim,remaining,updateDating,drawAtoms,drawChart,drawCal};
+</script>
+</body>
+</html>
